@@ -158,6 +158,11 @@ def _entity_sort_key(row: Dict[str, Any]) -> tuple[tuple[int, str], str, str]:
     )
 
 
+def _known_services_sql(alias: str) -> str:
+    values = ", ".join("'" + service.replace("'", "''") + "'" for service in SERVICIOS_GRID_ROWS)
+    return f"{alias}.servicio NOT IN ({values})"
+
+
 def _support_territory_point(province: Optional[str], municipality: Optional[str]) -> Optional[Dict[str, float]]:
     if _sort_text(province) == 'la habana':
         points = CUBA_GEO['La Habana']
@@ -1670,16 +1675,21 @@ def get_support_entities(
         clauses.append("COALESCE(m.tipo_estructura_apoyo, op.tipo_institucion) = :tipo")
         params["tipo"] = tipo
     if servicio:
+        service_condition = (
+            _known_services_sql("sf") if servicio == "__otros__"
+            else "sf.servicio = :servicio"
+        )
         clauses.append("""
             EXISTS (
                 SELECT 1
                 FROM operational.respuestas_mapeo_servicios sf
                 WHERE sf.operational_respuesta_id = op.id
-                  AND sf.servicio = :servicio
+                  AND {service_condition}
                   AND (sf.ofrece_actualmente = TRUE OR sf.requiere_fortalecer = TRUE)
             )
-        """)
-        params["servicio"] = servicio
+        """.format(service_condition=service_condition))
+        if servicio != "__otros__":
+            params["servicio"] = servicio
     if q:
         clauses.append("""
             (
@@ -1690,6 +1700,13 @@ def get_support_entities(
                 OR COALESCE(m.territorios_servicio, '') ILIKE :q
                 OR COALESCE(mu.nombre, '') ILIKE :q
                 OR COALESCE(p.nombre, '') ILIKE :q
+                OR EXISTS (
+                    SELECT 1
+                    FROM operational.respuestas_mapeo_servicios sq
+                    WHERE sq.operational_respuesta_id = op.id
+                      AND sq.servicio ILIKE :q
+                      AND (sq.ofrece_actualmente = TRUE OR sq.requiere_fortalecer = TRUE)
+                )
             )
         """)
         params["q"] = f"%{q}%"
@@ -1816,7 +1833,7 @@ def get_support_entities(
                 "provincias": sorted({row["provincia"] for row in lookups if row["provincia"]}, key=_province_sort_key),
                 "municipios": sorted({row["municipio"] for row in lookups if row["municipio"]}),
                 "tipos": sorted({row["tipo"] for row in lookups if row["tipo"]}),
-                "servicios": sorted({row["servicio"] for row in lookups if row["servicio"]}),
+                "servicios": [*SERVICIOS_GRID_ROWS, "Otros"],
             },
             "filters": {
                 "provincia": provincia,
@@ -1866,17 +1883,22 @@ def _get_support_entities_canonical(
         clauses.append("COALESCE(ea.tipo_estructura_apoyo, '') = :tipo")
         params["tipo"] = tipo
     if servicio:
+        service_condition = (
+            _known_services_sql("sf") if servicio == "__otros__"
+            else "sf.servicio = :servicio"
+        )
         clauses.append("""
             EXISTS (
                 SELECT 1
                 FROM operational.respuestas_entidades_apoyo rel_sf
                 JOIN operational.respuestas_mapeo_servicios sf ON sf.operational_respuesta_id = rel_sf.operational_respuesta_id
                 WHERE rel_sf.entidad_apoyo_id = ea.id
-                  AND sf.servicio = :servicio
+                  AND {service_condition}
                   AND (sf.ofrece_actualmente = TRUE OR sf.requiere_fortalecer = TRUE)
             )
-        """)
-        params["servicio"] = servicio
+        """.format(service_condition=service_condition))
+        if servicio != "__otros__":
+            params["servicio"] = servicio
     if q:
         clauses.append("""
             (
@@ -1886,6 +1908,14 @@ def _get_support_entities_canonical(
                 OR COALESCE(ea.persona_contacto_cargo, '') ILIKE :q
                 OR COALESCE(mu.nombre, '') ILIKE :q
                 OR COALESCE(p.nombre, '') ILIKE :q
+                OR EXISTS (
+                    SELECT 1
+                    FROM operational.respuestas_entidades_apoyo rel_q
+                    JOIN operational.respuestas_mapeo_servicios sq ON sq.operational_respuesta_id = rel_q.operational_respuesta_id
+                    WHERE rel_q.entidad_apoyo_id = ea.id
+                      AND sq.servicio ILIKE :q
+                      AND (sq.ofrece_actualmente = TRUE OR sq.requiere_fortalecer = TRUE)
+                )
             )
         """)
         params["q"] = f"%{q}%"
@@ -2053,7 +2083,7 @@ def _get_support_entities_canonical(
             "provincias": sorted({row["provincia"] for row in lookups if row["provincia"]}, key=_province_sort_key),
             "municipios": sorted({row["municipio"] for row in lookups if row["municipio"]}),
             "tipos": sorted({row["tipo"] for row in lookups if row["tipo"]}),
-            "servicios": sorted({row["servicio"] for row in lookups if row["servicio"]}),
+            "servicios": [*SERVICIOS_GRID_ROWS, "Otros"],
         },
         "filters": {
             "provincia": provincia,
@@ -3448,6 +3478,12 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
             options.append(f"<option value='{escape(str(item))}'{mark}>{escape(str(item))}</option>")
         return "".join(options)
 
+    service_options = option_list(
+        list(SERVICIOS_GRID_ROWS),
+        selected.get("servicio") if selected.get("servicio") in SERVICIOS_GRID_ROWS else None,
+    )
+    service_options += f'<option value="__otros__"{" selected" if selected.get("servicio") == "__otros__" else ""}>Otros</option>'
+
     rows = data.get("entidades", [])
     map_entities = []
     for row in rows:
@@ -3626,7 +3662,7 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
           <label class="field"><span>Provincia</span><select name="provincia">{option_list(lookups.get('provincias', []), selected.get('provincia'))}</select></label>
           <label class="field"><span>Municipio</span><select name="municipio">{option_list(lookups.get('municipios', []), selected.get('municipio'))}</select></label>
           <label class="field"><span>Tipo entidad</span><select name="tipo">{option_list(lookups.get('tipos', []), selected.get('tipo'))}</select></label>
-          <label class="field"><span>Servicio</span><select name="servicio">{option_list(lookups.get('servicios', []), selected.get('servicio'))}</select></label>
+          <label class="field"><span>Servicio</span><select name="servicio">{service_options}</select></label>
           <label class="field"><span>Búsqueda</span><input name="q" value="{escape(str(selected.get('q') or ''))}" /></label>
           <label class="field"><span>Límite</span><input type="number" min="1" max="1000" name="limit" value="{escape(str(selected.get('limit') or 200))}" /></label>
           <div class="actions"><button class="button primary" type="submit">Aplicar</button><a class="button secondary" href="/mapa-apoyo">Limpiar</a></div>
