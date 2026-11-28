@@ -220,6 +220,13 @@ def _coverage_summary_from_territories(
     return " / ".join(parts)
 
 
+def _official_coverage_pairs(territories):
+    return {
+        (p, m) for p, m in territories
+        if any(item["nombre"] == m for item in CUBA_GEO.get(p, ()))
+    }
+
+
 def _attach_coverage_display(db, rows: List[Dict[str, Any]], canonical: bool, include_territories: bool = False) -> List[Dict[str, Any]]:
     if not rows:
         return rows
@@ -281,8 +288,9 @@ def _serves_territory(row, province, municipality):
         return "".join(c for c in unicodedata.normalize("NFD", str(value or "").casefold()) if not unicodedata.combining(c)).strip()
 
     scope = normalize(row.get("cobertura_principal"))
-    territories = set(row.get("_territories", ()))
-    if territories:
+    recorded_territories = row.get("_territories", ())
+    territories = _official_coverage_pairs(recorded_territories)
+    if recorded_territories:
         return any((not province or p == province) and (not municipality or m == municipality) for p, m in territories)
     if scope in {"nacional", "todo el pais", "todos los municipios del pais"}:
         territories.update((p, m["nombre"]) for p, items in CUBA_GEO.items() for m in items)
