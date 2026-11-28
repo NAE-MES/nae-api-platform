@@ -505,11 +505,17 @@ def directorio_editorial_pdf(request: Request):
     )
 
 
+def _offline_map_path(filename: str):
+    directory = PROJECT_ROOT / "reportes" / "mapa_exportable"
+    published = directory / "publicado" / filename
+    return published if published.is_file() else directory / filename
+
+
 @app.get("/mapa-offline.html")
 def mapa_offline_html(request: Request):
     if not _has_map_access(request):
         return _redirect_to_login(request)
-    offline_map = PROJECT_ROOT / "reportes" / "mapa_exportable" / "mapa_entidades_apoyo.html"
+    offline_map = _offline_map_path("mapa_entidades_apoyo.html")
     if not offline_map.exists():
         raise HTTPException(status_code=404, detail="Mapa offline no disponible")
     return FileResponse(
@@ -524,7 +530,7 @@ def mapa_offline_html(request: Request):
 def mapa_offline_calles_muestra(request: Request):
     if not _has_map_access(request):
         return _redirect_to_login(request)
-    sample = PROJECT_ROOT / "reportes" / "mapa_exportable" / "mapa_muestra_calles_habana.html"
+    sample = _offline_map_path("mapa_muestra_calles_habana.html")
     if not sample.exists():
         raise HTTPException(status_code=404, detail="Muestra de calles no disponible")
     return FileResponse(sample, media_type="text/html; charset=utf-8", filename="mapa_muestra_calles_habana.html")
@@ -534,7 +540,7 @@ def mapa_offline_calles_muestra(request: Request):
 def mapa_offline_calles(request: Request):
     if not _has_map_access(request):
         return _redirect_to_login(request)
-    national = PROJECT_ROOT / "reportes" / "mapa_exportable" / "mapa_calles_cuba.html"
+    national = _offline_map_path("mapa_calles_cuba.html")
     if not national.exists():
         raise HTTPException(status_code=404, detail="Mapa nacional con calles no disponible")
     return FileResponse(national, media_type="text/html; charset=utf-8", filename="mapa_calles_cuba.html")

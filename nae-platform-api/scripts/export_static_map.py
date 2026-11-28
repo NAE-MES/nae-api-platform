@@ -21,7 +21,8 @@ sys.path.insert(0, str(API_DIR))
 load_dotenv(API_DIR / ".env")
 
 from app.mapeo_survey import SERVICIOS_GRID_ROWS  # noqa: E402
-from app.reporting import SERVICE_ICON_FILES, _service_icon_key, _support_service_details, _support_territory_point, get_support_entities  # noqa: E402
+from app.cuba_geo import CUBA_GEO  # noqa: E402
+from app.reporting import OFFICIAL_PROVINCE_ORDER, SERVICE_ICON_FILES, _service_coverage_pairs, _service_icon_key, _support_service_details, _support_territory_point, get_support_entities  # noqa: E402
 
 
 DEFAULT_OUTPUT = PROJECT_ROOT / "reportes" / "mapa_exportable" / "mapa_entidades_apoyo.html"
@@ -30,8 +31,8 @@ LEAFLET_JS = PROJECT_ROOT / "prototype" / "vendor" / "leaflet" / "leaflet.js"
 SERVICE_ICON_DIR = PROJECT_ROOT / "prototype" / "icons" / "services"
 BANNER_DESKTOP = PROJECT_ROOT / "images" / "mapeo" / "banner_desktop.webp"
 BANNER_MOBILE = PROJECT_ROOT / "images" / "mapeo" / "banner_movil.webp"
-IDENTIFIER_DESKTOP = PROJECT_ROOT / "images" / "mapeo" / "identificador_offline_desktop.svg"
-IDENTIFIER_MOBILE = PROJECT_ROOT / "images" / "mapeo" / "identificador_offline_movil.svg"
+IDENTIFIER_DESKTOP = PROJECT_ROOT / "images" / "mapeo" / "identificador_desktop.svg"
+IDENTIFIER_MOBILE = PROJECT_ROOT / "images" / "mapeo" / "identificador_movil.svg"
 
 
 def _clean_text(value: Any, default: str = "Sin dato") -> str:
@@ -70,6 +71,7 @@ def _normalize_entities(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     "Sin dato",
                 ),
                 "services": services,
+                "coveragePairs": sorted(_service_coverage_pairs(row)),
                 "serviceList": service_list,
                 "otherServices": other_services,
                 "contact": _clean_text(row.get("persona_contacto_cargo")),
@@ -153,8 +155,8 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
             "total": len(entities),
             "entities": entities,
             "lookups": {
-                "provinces": _unique(entity["province"] for entity in entities),
-                "municipalities": _unique(entity["municipality"] for entity in entities),
+                "provinces": [p for p in OFFICIAL_PROVINCE_ORDER if p in CUBA_GEO] + [p for p in CUBA_GEO if p not in OFFICIAL_PROVINCE_ORDER],
+                "municipalities": {p: _unique(m["nombre"] for m in items) for p, items in CUBA_GEO.items()},
                 "types": _unique(entity["type"] for entity in entities),
                 "services": canonical_services,
                 "legendServices": legend_services,
@@ -200,6 +202,13 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
       .filters {{ display: grid; grid-template-columns: minmax(0,1.5fr) repeat(4, minmax(0,1fr)) auto; min-width:0; gap: 10px; padding: 14px; border-bottom: 1px solid var(--line); }}
       .filters > * {{ min-width:0; }}
       .filters input, .filters select {{ display:block; width:100%; max-width:100%; min-width:0; }}
+      .search-row {{ display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px; padding:14px; }}
+      .search-row input {{ display:block; width:100%; min-width:0; }}
+      .advanced-search > summary {{ cursor:pointer; color:var(--blue); font-weight:700; margin:0 14px 12px; }}
+      .filter-actions, .active-filters {{ display:flex; flex-wrap:wrap; gap:6px; }}
+      .active-filters:not(:empty) {{ padding:0 14px 12px; }}
+      .active-filters span {{ padding:4px 8px; background:var(--paper); border-radius:4px; overflow-wrap:anywhere; }}
+      .seat-heading {{ grid-column:1/-1; color:var(--blue); margin:8px 0 0; font-size:17px; }}
       input, select, button {{ min-height: 38px; border-radius: 8px; border: 1px solid var(--line); padding: 0 10px; font: inherit; background: #fff; }}
       button {{ cursor: pointer; border-color: var(--blue); background: var(--blue); color: #fff; font-weight: 700; }}
       button.secondary {{ background: #fff; color: var(--blue); }}
@@ -284,14 +293,24 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
         <p class="subtitle">{map_variant} · Datos al {escape(generated_at)}</p>
       </section>
       <section class="panel">
-        <div class="filters">
-          <input id="q" type="search" placeholder="Buscar por nombre, servicio, contacto o municipio" />
-          <select id="province"></select>
-          <select id="municipality"></select>
-          <select id="type"></select>
-          <select id="service"></select>
-          <button id="clear" type="button" class="secondary">Limpiar</button>
-        </div>
+        <form id="support-search">
+          <div class="search-row">
+            <label>Buscar por nombre o servicio<input id="q" type="search" /></label>
+            <button type="submit">Buscar</button>
+          </div>
+          <details class="advanced-search">
+            <summary>Búsqueda avanzada</summary>
+            <div class="filters">
+              <label>Buscar entidades por<select id="territory"><option value="seat">Ubicación de la sede</option><option value="coverage">Cobertura de atención</option></select></label>
+              <label>Provincia<select id="province"></select></label>
+              <label>Municipio<select id="municipality"></select></label>
+              <label>Tipo de entidad<select id="type"></select></label>
+              <label>Servicio<select id="service"></select></label>
+              <div class="filter-actions"><button type="submit">Aplicar</button><button id="clear" type="button" class="secondary">Quitar filtros</button></div>
+            </div>
+          </details>
+          <div id="active-filters" class="active-filters" aria-label="Filtros activos"></div>
+        </form>
         <div id="map"></div>
         <div class="summary">
           <div class="summary-text">
@@ -331,6 +350,7 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
       const pageSize = 10;
       let currentPage = 1;
       let filtered = [...payload.entities];
+      let appliedTerritory = {{ mode: 'seat', province: '', municipality: '' }};
       let markers = new Map();
 
       const cubaBounds = L.latLngBounds([[19.2, -85.4], [23.7, -73.8]]);
@@ -360,6 +380,7 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
 
       const els = {{
         q: document.getElementById('q'),
+        territory: document.getElementById('territory'),
         province: document.getElementById('province'),
         municipality: document.getElementById('municipality'),
         type: document.getElementById('type'),
@@ -404,11 +425,18 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
         return haystack.includes(q.toLocaleLowerCase('es'));
       }}
       function matches(entity) {{
+        const {{mode, province, municipality}} = appliedTerritory;
+        const territoryMatches = mode === 'coverage'
+          ? !(province || municipality) || entity.coveragePairs.some(([p, m]) => (!province || p === province) && (!municipality || m === municipality))
+          : hasSeat(entity);
         return textMatch(entity, els.q.value.trim())
-          && (!els.province.value || entity.province === els.province.value)
-          && (!els.municipality.value || entity.municipality === els.municipality.value)
+          && territoryMatches
           && (!els.type.value || entity.type === els.type.value)
-          && (!els.service.value || entity.serviceList.includes(els.service.value));
+          && (!els.service.value || (els.service.value === '__otros__' ? entity.otherServices.length > 0 : entity.serviceList.includes(els.service.value)));
+      }}
+      function hasSeat(entity) {{
+        const {{province, municipality}} = appliedTerritory;
+        return (!province || entity.province === province) && (!municipality || entity.municipality === municipality);
       }}
       function popupHtml(entity) {{
         return `<div class="popup">
@@ -463,15 +491,22 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
         currentPage = Math.min(currentPage, pages);
         const start = (currentPage - 1) * pageSize;
         const items = filtered.slice(start, start + pageSize);
-        els.list.innerHTML = items.map((entity) => `<article class="card">
+        const card = (entity) => `<article class="card">
           <h3>${{escapeHtml(entity.name)}}</h3>
-          <p>${{escapeHtml(entity.province)}} · ${{escapeHtml(entity.municipality)}}</p>
+          <p><strong>Sede:</strong> ${{escapeHtml(entity.province)}} · ${{escapeHtml(entity.municipality)}}</p>
           <p><strong>Tipo:</strong> ${{escapeHtml(entity.type)}}</p>
           <p><strong>Cobertura:</strong> ${{escapeHtml(entity.coverage)}}</p>
           <p><strong>Contacto:</strong> ${{escapeHtml(entity.contact)}} · ${{escapeHtml(entity.phone)}} · ${{escapeHtml(entity.email)}}</p>
           <details><summary>Servicios</summary><p>${{escapeHtml(entity.services)}}</p></details>
           <div class="card-actions"><button class="secondary" type="button" data-focus="${{escapeHtml(entity.id)}}">Ver en mapa</button></div>
-        </article>`).join('') || '<article class="card"><h3>Sin resultados</h3><p>No hay entidades para los filtros aplicados.</p></article>';
+        </article>`;
+        const grouped = appliedTerritory.mode === 'coverage' && (appliedTerritory.province || appliedTerritory.municipality);
+        const place = escapeHtml(appliedTerritory.municipality || appliedTerritory.province);
+        const section = (title, entries) => entries.length ? `<h3 class="seat-heading">${{title}}</h3>` + entries.map(card).join('') : '';
+        const content = grouped
+          ? section(`Con sede en ${{place}}`, items.filter(hasSeat)) + section(`Atienden en ${{place}} desde otra sede`, items.filter((e) => !hasSeat(e)))
+          : items.map(card).join('');
+        els.list.innerHTML = content || '<article class="card"><h3>Sin resultados</h3><p>No hay entidades para los filtros aplicados.</p></article>';
         els.count.textContent = `${{filtered.length}} entidades visibles`;
         els.pageInfo.textContent = filtered.length ? `Mostrando ${{start + 1}}-${{Math.min(start + pageSize, filtered.length)}} de ${{filtered.length}}` : '';
         els.pager.textContent = `Página ${{currentPage}} de ${{pages}}`;
@@ -481,18 +516,39 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
       }}
       function applyFilters(resetPage = true) {{
         if (resetPage) currentPage = 1;
+        appliedTerritory = {{mode: els.territory.value, province: els.province.value, municipality: els.municipality.value}};
         filtered = payload.entities.filter(matches);
+        if (els.territory.value === 'coverage' && (els.province.value || els.municipality.value)) {{
+          filtered.sort((a, b) => Number(hasSeat(b)) - Number(hasSeat(a)));
+        }}
+        document.getElementById('active-filters').innerHTML = [
+          [els.territory.value === 'coverage' ? 'Cobertura' : 'Sede', els.province.value],
+          ['Municipio', els.municipality.value], ['Tipo', els.type.value],
+          ['Servicio', els.service.value === '__otros__' ? 'Otros' : els.service.value]
+        ].filter(([, value]) => value).map(([label, value]) => `<span>${{label}}: ${{escapeHtml(value)}}</span>`).join('');
         renderMarkers();
         renderList();
       }}
       els.province.innerHTML = optionList(payload.lookups.provinces, 'Todas las provincias');
-      els.municipality.innerHTML = optionList(payload.lookups.municipalities, 'Todos los municipios');
+      function updateMunicipalities() {{
+        const names = els.province.value ? payload.lookups.municipalities[els.province.value] : [...new Set(Object.values(payload.lookups.municipalities).flat())].sort((a, b) => a.localeCompare(b, 'es'));
+        const selected = els.municipality.value;
+        els.municipality.innerHTML = optionList(names, 'Todos los municipios');
+        if (names.includes(selected)) els.municipality.value = selected;
+      }}
+      updateMunicipalities();
       els.type.innerHTML = optionList(payload.lookups.types, 'Todos los tipos');
-      els.service.innerHTML = optionList(payload.lookups.services, 'Todos los servicios');
+      els.service.innerHTML = optionList(payload.lookups.services, 'Todos los servicios') + '<option value="__otros__">Otros</option>';
       document.getElementById('service-legend').innerHTML = payload.lookups.legendServices.map((service) => `<div class="legend-item">${{serviceIcon(service)}}<span>${{escapeHtml(service)}}</span></div>`).join('');
-      [els.q, els.province, els.municipality, els.type, els.service].forEach((el) => el.addEventListener('input', () => applyFilters(true)));
+      els.province.addEventListener('change', updateMunicipalities);
+      document.getElementById('support-search').addEventListener('submit', (event) => {{
+        event.preventDefault();
+        applyFilters(true);
+      }});
       els.clear.addEventListener('click', () => {{
-        [els.q, els.province, els.municipality, els.type, els.service].forEach((el) => el.value = '');
+        [els.province, els.municipality, els.type, els.service].forEach((el) => el.value = '');
+        els.territory.value = 'seat';
+        updateMunicipalities();
         applyFilters(true);
       }});
       els.prev.addEventListener('click', () => {{ currentPage -= 1; renderList(); }});
@@ -514,7 +570,8 @@ def main() -> int:
     variants.add_argument("--national-streets", action="store_true", help="Incluye calles y carreteras de Cuba.")
     args = parser.parse_args()
 
-    data = get_support_entities(limit=args.limit)
+    data = get_support_entities(limit=None)
+    data["entidades"] = data["entidades"][:args.limit]
     html = build_static_map_html(data, streets_sample=args.streets_sample, national_streets=args.national_streets)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(html, encoding="utf-8")

@@ -283,7 +283,7 @@ def _attach_coverage_display(db, rows: List[Dict[str, Any]], canonical: bool, in
     return rows
 
 
-def _serves_territory(row, province, municipality):
+def _service_coverage_pairs(row):
     def normalize(value):
         return "".join(c for c in unicodedata.normalize("NFD", str(value or "").casefold()) if not unicodedata.combining(c)).strip()
 
@@ -291,7 +291,7 @@ def _serves_territory(row, province, municipality):
     recorded_territories = row.get("_territories", ())
     territories = _official_coverage_pairs(recorded_territories)
     if recorded_territories:
-        return any((not province or p == province) and (not municipality or m == municipality) for p, m in territories)
+        return territories
     if scope in {"nacional", "todo el pais", "todos los municipios del pais"}:
         territories.update((p, m["nombre"]) for p, items in CUBA_GEO.items() for m in items)
     elif scope == "provincial":
@@ -304,7 +304,14 @@ def _serves_territory(row, province, municipality):
                 territories.update((p, m["nombre"]) for m in items)
     elif scope in {"municipal", "local"} and not territories:
         territories.add((row.get("provincia"), row.get("municipio")))
-    return any((not province or p == province) and (not municipality or m == municipality) for p, m in territories)
+    return territories
+
+
+def _serves_territory(row, province, municipality):
+    return any(
+        (not province or p == province) and (not municipality or m == municipality)
+        for p, m in _service_coverage_pairs(row)
+    )
 
 
 def _coerce_json_list(value: Any) -> List[Dict[str, Any]]:
