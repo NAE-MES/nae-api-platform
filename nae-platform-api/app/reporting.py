@@ -32,7 +32,7 @@ def _platform_header(active: str, can_review: bool = False, authenticated: bool 
     header = f'''<nav class="site-nav platform-nav">
       <div class="nav-inner platform-nav-inner">
         <a class="platform-brand" href="/" aria-label="Mapeo de Entidades de Apoyo NAE">
-          <picture><source media="(max-width:720px)" srcset="/images/mapeo/identificador_movil.svg" /><img src="/images/mapeo/identificador_desktop.svg" alt="Mapeo de Entidades de Apoyo NAE" /></picture>
+          <picture><source media="(max-width:720px)" srcset="/images/mapeo/identificador_movil.svg?v=poppins-1" /><img src="/images/mapeo/identificador_desktop.svg?v=poppins-1" alt="Mapeo de Entidades de Apoyo NAE" /></picture>
         </a>
         <div class="platform-primary">
           {link('/', 'Mapa', 'mapa')}
@@ -3587,13 +3587,17 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
     service_legend_json = json.dumps(service_legend, ensure_ascii=False).replace("</", "<\\/")
 
     entity_cards = []
+    coverage_province = selected.get("provincia")
+    coverage_municipality = selected.get("municipio")
+    group_by_seat = coverage_mode and bool(coverage_province or coverage_municipality)
+    seat_cards, remote_cards = [], []
     for row in rows:
         card_id = row.get("entidad_apoyo_id") or row.get("operational_respuesta_id") or ""
-        entity_cards.append(f"""
+        card = f"""
         <article class="doc-item support-item" data-entity-id="{escape(str(card_id), quote=True)}">
           <div>
             <h3>{escape(str(row.get('entidad_nombre') or 'Sin nombre'))}</h3>
-            <p>{escape(str(row.get('provincia') or ''))} · {escape(str(row.get('municipio') or ''))}</p>
+            <p><strong>Sede:</strong> {escape(str(row.get('provincia') or ''))} · {escape(str(row.get('municipio') or ''))}</p>
             <p><strong>Tipo:</strong> {escape(str(row.get('tipo_estructura_apoyo') or 'Sin dato'))}</p>
             <p><strong>Cobertura:</strong> {escape(str(row.get('cobertura_descriptiva') or row.get('cobertura_principal') or 'Sin dato'))}</p>
             <p><strong>Contacto:</strong> {escape(str(row.get('persona_contacto_cargo') or 'Sin dato'))} · {escape(str(row.get('telefonos') or 'Sin teléfono'))} · {escape(str(row.get('correo_electronico') or 'Sin correo'))}</p>
@@ -3601,7 +3605,23 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
             <button class="button secondary support-map-focus" type="button" data-entity-id="{escape(str(card_id), quote=True)}">Ver en mapa</button>
           </div>
         </article>
-        """)
+        """
+        if group_by_seat:
+            is_local = (
+                (not coverage_province or row.get("provincia") == coverage_province)
+                and (not coverage_municipality or row.get("municipio") == coverage_municipality)
+            )
+            (seat_cards if is_local else remote_cards).append(card)
+        else:
+            entity_cards.append(card)
+    if group_by_seat:
+        place = escape(coverage_municipality or coverage_province)
+        for title, cards in (
+            (f"Con sede en {place}", seat_cards),
+            (f"Atienden en {place} desde otra sede", remote_cards),
+        ):
+            if cards:
+                entity_cards.append(f'<section class="support-seat-group"><h3>{title}</h3>{"".join(cards)}</section>')
     if not entity_cards:
         entity_cards.append("<article class='card pad'><h2>Sin datos</h2><p>No hay entidades para los filtros seleccionados.</p></article>")
 
@@ -3643,6 +3663,8 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
       .support-filters .actions {{ align-self:end; margin:0; flex-wrap:nowrap; }}
       .support-filters .actions .button {{ min-height:40px; }}
       .support-list {{ display: grid; gap: 12px; margin-top: 18px; }}
+      .support-seat-group:not([hidden]) {{ display:grid; gap:12px; }}
+      .support-seat-group > h3 {{ margin:8px 0 0; color:var(--nae-navy); font-size:17px; }}
       .support-item {{ align-items: start; grid-template-columns: minmax(0, 1fr); }}
       .support-item p {{ margin-bottom: 6px; }}
       .support-item details {{ margin-top: 6px; }}
@@ -3926,6 +3948,9 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
         const end = start + pageSize;
         supportCards.forEach((card, index) => {{
           card.style.display = index >= start && index < end ? '' : 'none';
+        }});
+        document.querySelectorAll('.support-seat-group').forEach((group) => {{
+          group.hidden = !Array.from(group.querySelectorAll('.support-item')).some((card) => card.style.display !== 'none');
         }});
         pageLabel.textContent = `Página ${{currentPage}} de ${{totalPages}}`;
         prevButton.disabled = currentPage <= 1;
