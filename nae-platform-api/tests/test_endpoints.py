@@ -370,6 +370,17 @@ def test_support_map_allows_authenticated_user(monkeypatch):
     assert response.text == "<html>mapa</html>"
 
 
+def test_support_coverage_matches_declared_scope():
+    from app.reporting import _serves_territory
+
+    entity = {"provincia": "Pinar del Río", "municipio": "Los Palacios"}
+    assert _serves_territory(dict(entity, cobertura_principal="Nacional"), "Artemisa", "Bauta")
+    assert _serves_territory(dict(entity, cobertura_principal="Provincial"), "Pinar del Río", "Viñales")
+    assert not _serves_territory(dict(entity, cobertura_principal="Provincial"), "Artemisa", "Bauta")
+    assert _serves_territory(dict(entity, _territories={("Artemisa", "Bauta")}), "Artemisa", "Bauta")
+    assert not _serves_territory(entity, "Pinar del Río", "Los Palacios")
+
+
 def test_documentation_requires_login():
     client.cookies.clear()
 

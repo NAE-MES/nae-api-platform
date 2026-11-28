@@ -226,7 +226,7 @@ def _coverage_summary_from_territories(
     return " / ".join(parts)
 
 
-def _attach_coverage_display(db, rows: List[Dict[str, Any]], canonical: bool) -> List[Dict[str, Any]]:
+def _attach_coverage_display(db, rows: List[Dict[str, Any]], canonical: bool, include_territories: bool = False) -> List[Dict[str, Any]]:
     if not rows:
         return rows
 
@@ -270,13 +270,29 @@ def _attach_coverage_display(db, rows: List[Dict[str, Any]], canonical: bool) ->
         territories_by_id.setdefault(item["row_id"], set()).add((item["provincia"], item["municipio"]))
 
     for row in rows:
+        territories = territories_by_id.get(row.get(key_name), set())
+        if include_territories:
+            row["_territories"] = territories
         summary = _coverage_summary_from_territories(
-            territories_by_id.get(row.get(key_name), set()),
+            territories,
             priority_province=row.get("provincia"),
             priority_municipality=row.get("municipio"),
         )
         row["cobertura_descriptiva"] = summary or row.get("cobertura_principal") or "Sin dato"
     return rows
+
+
+def _serves_territory(row, province, municipality):
+    scope = "".join(c for c in unicodedata.normalize("NFD", str(row.get("cobertura_principal") or "").casefold().strip()) if not unicodedata.combining(c))
+    territories = set(row.get("_territories", ()))
+    if scope in {"nacional", "todo el pais", "todos los municipios del pais"}:
+        territories.update((p, m["nombre"]) for p, items in CUBA_GEO.items() for m in items)
+    elif scope == "provincial":
+        p = row.get("provincia")
+        territories.update((p, m["nombre"]) for m in CUBA_GEO.get(p, ()))
+    elif scope in {"municipal", "local"} and not territories:
+        territories.add((row.get("provincia"), row.get("municipio")))
+    return any((not province or p == province) and (not municipality or m == municipality) for p, m in territories)
 
 
 def _coerce_json_list(value: Any) -> List[Dict[str, Any]]:
@@ -1656,13 +1672,25 @@ def build_resumen_csv(data: Dict[str, Any]) -> str:
 
 
 def get_support_entities(
-    limit: int = 200,
+    limit: Optional[int] = 200,
     provincia: Optional[str] = None,
     municipio: Optional[str] = None,
     tipo: Optional[str] = None,
     servicio: Optional[str] = None,
     q: Optional[str] = None,
+    territorio: str = "sede",
 ) -> Dict[str, Any]:
+    if territorio == "cobertura":
+        data = get_support_entities(limit=None, tipo=tipo, servicio=servicio, q=q)
+        matches = []
+        for row in data["entidades"]:
+            matches_filter = not (provincia or municipio) or _serves_territory(row, provincia, municipio)
+            row.pop("_territories", None)
+            if matches_filter:
+                matches.append(row)
+        data.update(total=len(matches), entidades=matches[:limit])
+        data["filters"].update(territorio=territorio, provincia=provincia, municipio=municipio, limit=limit)
+        return data
     clauses = ["COALESCE(op.version_encuesta, '') = 'mapeo_estructuras_v1'"]
     params: Dict[str, Any] = {"limit": limit}
     if provincia:
@@ -1846,7 +1874,7 @@ def get_support_entities(
             "total": len(rows),
             "entidades": [
                 _with_coordinates(row)
-                for row in sorted(_attach_coverage_display(db, [dict(row) for row in rows], canonical=False), key=_entity_sort_key)
+                for row in sorted(_attach_coverage_display(db, [dict(row) for row in rows], canonical=False, include_territories=limit is None), key=_entity_sort_key)
             ],
         }
     except ProgrammingError:
@@ -1863,7 +1891,7 @@ def get_support_entities(
 
 def _get_support_entities_canonical(
     db,
-    limit: int = 200,
+    limit: Optional[int] = 200,
     provincia: Optional[str] = None,
     municipio: Optional[str] = None,
     tipo: Optional[str] = None,
@@ -1871,7 +1899,7 @@ def _get_support_entities_canonical(
     q: Optional[str] = None,
 ) -> Dict[str, Any]:
     clauses = ["ea.estado_revision <> 'descartada'"]
-    fetch_limit = max(limit, 1000)
+    fetch_limit = max(limit, 1000) if limit is not None else None
     params: Dict[str, Any] = {"limit": fetch_limit}
     if provincia:
         clauses.append("p.nombre = :provincia")
@@ -3484,6 +3512,26 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
     )
     service_options += f'<option value="__otros__"{" selected" if selected.get("servicio") == "__otros__" else ""}>Otros</option>'
 
+    coverage_mode = selected.get("territorio") == "cobertura"
+    service_label = "Otros" if selected.get("servicio") == "__otros__" else selected.get("servicio")
+    active_filters = [
+        ("Cobertura" if coverage_mode else "Sede", selected.get("provincia")),
+        ("Municipio", selected.get("municipio")),
+        ("Tipo", selected.get("tipo")),
+        ("Servicio", service_label),
+    ]
+    filter_chips = "".join(
+        f'<li>{escape(label)}: {escape(str(value))}</li>' for label, value in active_filters if value
+    )
+    reset_filters_url = "/mapa-apoyo" + ("?" + urlencode({"q": selected["q"]}) if selected.get("q") else "")
+    provinces = [p for p in OFFICIAL_PROVINCE_ORDER if p in CUBA_GEO]
+    provinces.extend(p for p in CUBA_GEO if p not in provinces)
+    municipality_groups = ['<option value="">Todos</option>']
+    for province in provinces:
+        names = sorted((item["nombre"] for item in CUBA_GEO[province]), key=str.casefold)
+        options = option_list(names, selected.get("municipio") if not selected.get("provincia") or selected["provincia"] == province else None)
+        municipality_groups.append(f'<optgroup label="{escape(province)}">{options.split("</option>", 1)[1]}</optgroup>')
+
     rows = data.get("entidades", [])
     map_entities = []
     for row in rows:
@@ -3573,7 +3621,13 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
       .offline-download-options a {{ display:block; padding:12px; color:#173b75; font-size:14px; text-decoration:none; white-space:nowrap; }}
       .offline-download-options a:hover {{ background:#edf4fa; }}
       @media (max-width:720px) {{ .map-hero-actions .offline-download {{ flex:0 1 156px; max-width:156px; }} .offline-download summary.button {{ width:100%; max-width:none; }} }}
-      .support-filters .toolbar {{ grid-template-columns: repeat(6, minmax(0, 1fr)) auto; align-items:end; }}
+      .support-search {{ display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:end; gap:10px; }}
+      .support-search .button {{ min-height:40px; }}
+      .support-advanced {{ margin-top:14px; }}
+      .support-advanced summary {{ width:fit-content; cursor:pointer; color:var(--nae-navy); font-weight:700; }}
+      .support-filters .toolbar {{ grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr)); align-items:end; margin-top:12px; }}
+      .support-filter-chips {{ list-style:none; padding:0; margin:10px 0 0; display:flex; flex-wrap:wrap; gap:6px; }}
+      .support-filter-chips li {{ padding:4px 8px; background:var(--soft-blue); border-radius:4px; font-size:13px; overflow-wrap:anywhere; }}
       .support-filters .actions {{ align-self:end; margin:0; flex-wrap:nowrap; }}
       .support-filters .actions .button {{ min-height:40px; }}
       .support-list {{ display: grid; gap: 12px; margin-top: 18px; }}
@@ -3658,16 +3712,44 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
       </header>
 
       <section class="card pad support-filters">
-        <form class="toolbar" method="get" action="/mapa-apoyo">
-          <label class="field"><span>Provincia</span><select name="provincia">{option_list(lookups.get('provincias', []), selected.get('provincia'))}</select></label>
-          <label class="field"><span>Municipio</span><select name="municipio">{option_list(lookups.get('municipios', []), selected.get('municipio'))}</select></label>
+        <form method="get" action="/mapa-apoyo">
+          <div class="support-search">
+            <label class="field"><span>Buscar por nombre o servicio</span><input type="search" name="q" value="{escape(str(selected.get('q') or ''))}" /></label>
+            <button class="button primary" type="submit">Buscar</button>
+          </div>
+          <details class="support-advanced">
+            <summary>Búsqueda avanzada</summary>
+            <div class="toolbar">
+          <label class="field"><span>Buscar entidades por</span><select name="territorio"><option value="sede">Ubicación de la sede</option><option value="cobertura"{" selected" if coverage_mode else ""}>Cobertura de atención</option></select></label>
+          <label class="field"><span>Provincia</span><select name="provincia">{option_list(provinces, selected.get('provincia'))}</select></label>
+          <label class="field"><span>Municipio</span><select name="municipio">{"".join(municipality_groups)}</select></label>
           <label class="field"><span>Tipo entidad</span><select name="tipo">{option_list(lookups.get('tipos', []), selected.get('tipo'))}</select></label>
           <label class="field"><span>Servicio</span><select name="servicio">{service_options}</select></label>
-          <label class="field"><span>Búsqueda</span><input name="q" value="{escape(str(selected.get('q') or ''))}" /></label>
-          <label class="field"><span>Límite</span><input type="number" min="1" max="1000" name="limit" value="{escape(str(selected.get('limit') or 200))}" /></label>
-          <div class="actions"><button class="button primary" type="submit">Aplicar</button><a class="button secondary" href="/mapa-apoyo">Limpiar</a></div>
+          <div class="actions"><button class="button primary" type="submit">Aplicar</button><a class="button secondary" href="{escape(reset_filters_url)}">Quitar filtros</a></div>
+            </div>
+          </details>
         </form>
+        {f'<ul class="support-filter-chips" aria-label="Filtros activos">{filter_chips}</ul>' if filter_chips else ""}
+        {"<p>Resultados según cobertura declarada por la entidad. Los marcadores indican su sede.</p>" if coverage_mode else ""}
       </section>
+      <script>
+        (() => {{
+          const form = document.querySelector('.support-filters form');
+          const province = form.elements.provincia;
+          const municipality = form.elements.municipio;
+          function filterMunicipalities() {{
+            if (municipality.selectedOptions[0]?.parentElement.tagName === 'OPTGROUP' &&
+                province.value && municipality.selectedOptions[0].parentElement.label !== province.value) {{
+              municipality.value = '';
+            }}
+            for (const group of municipality.querySelectorAll('optgroup')) {{
+              group.hidden = group.disabled = Boolean(province.value && group.label !== province.value);
+            }}
+          }}
+          province.addEventListener('change', filterMunicipalities);
+          filterMunicipalities();
+        }})();
+      </script>
 
       <section class="map-shell">
         <div class="leaflet-panel">

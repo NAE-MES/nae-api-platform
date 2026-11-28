@@ -550,12 +550,15 @@ def mapa_apoyo(
     tipo: Optional[str] = None,
     servicio: Optional[str] = None,
     q: Optional[str] = None,
+    territorio: str = "sede",
 ):
     if not _has_map_access(request):
         return _redirect_to_login(request)
     if limit < 1 or limit > 1000:
         raise HTTPException(status_code=400, detail="El límite debe estar entre 1 y 1000")
-    data = get_support_entities(limit=limit, provincia=provincia, municipio=municipio, tipo=tipo, servicio=servicio, q=q)
+    if territorio not in {"sede", "cobertura"}:
+        raise HTTPException(status_code=400, detail="Filtro territorial inválido")
+    data = get_support_entities(limit=limit, provincia=provincia, municipio=municipio, tipo=tipo, servicio=servicio, q=q, territorio=territorio)
     html = render_support_entities_html(data, authenticated=_has_map_access(request), can_review=_has_review_access(request))
     if not _has_analytics_access(request):
         html = html.replace('<a href="/analitica">Analítica</a>', "")
