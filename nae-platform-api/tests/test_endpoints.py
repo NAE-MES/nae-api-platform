@@ -379,6 +379,12 @@ def test_support_coverage_matches_declared_scope():
     assert not _serves_territory(dict(entity, cobertura_principal="Provincial"), "Artemisa", "Bauta")
     assert _serves_territory(dict(entity, _territories={("Artemisa", "Bauta")}), "Artemisa", "Bauta")
     assert not _serves_territory(entity, "Pinar del Río", "Los Palacios")
+    holguin = dict(entity, cobertura_principal="Nacional", _territories={("Holguín", "Holguín")})
+    assert not _serves_territory(holguin, None, "Guane")
+    assert _serves_territory(holguin, None, "Holguín")
+    provincial = dict(entity, cobertura_principal="Todos los municipios de la provincia de Holguín")
+    assert not _serves_territory(provincial, None, "Guane")
+    assert _serves_territory(provincial, "Holguín", "Cacocum")
 
 
 def test_documentation_requires_login():

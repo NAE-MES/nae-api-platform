@@ -183,13 +183,7 @@ def _coverage_summary_from_territories(
         for province, municipalities in CUBA_GEO.items()
         for item in municipalities
     }
-    covered_provinces = {province for province, _ in territories if province}
-    official_provinces = set(CUBA_GEO.keys())
-    if (
-        territories >= all_municipalities
-        or len(territories) >= 160
-        or len(covered_provinces & official_provinces) >= len(official_provinces) - 1
-    ):
+    if territories >= all_municipalities:
         return "Todos los municipios del país"
 
     by_province: Dict[str, set[str]] = {}
@@ -283,13 +277,23 @@ def _attach_coverage_display(db, rows: List[Dict[str, Any]], canonical: bool, in
 
 
 def _serves_territory(row, province, municipality):
-    scope = "".join(c for c in unicodedata.normalize("NFD", str(row.get("cobertura_principal") or "").casefold().strip()) if not unicodedata.combining(c))
+    def normalize(value):
+        return "".join(c for c in unicodedata.normalize("NFD", str(value or "").casefold()) if not unicodedata.combining(c)).strip()
+
+    scope = normalize(row.get("cobertura_principal"))
     territories = set(row.get("_territories", ()))
+    if territories:
+        return any((not province or p == province) and (not municipality or m == municipality) for p, m in territories)
     if scope in {"nacional", "todo el pais", "todos los municipios del pais"}:
         territories.update((p, m["nombre"]) for p, items in CUBA_GEO.items() for m in items)
     elif scope == "provincial":
         p = row.get("provincia")
         territories.update((p, m["nombre"]) for m in CUBA_GEO.get(p, ()))
+    elif scope.startswith("todos los municipios de "):
+        for p, items in CUBA_GEO.items():
+            name = normalize(p)
+            if scope in {f"todos los municipios de {name}", f"todos los municipios de la provincia de {name}"}:
+                territories.update((p, m["nombre"]) for m in items)
     elif scope in {"municipal", "local"} and not territories:
         territories.add((row.get("provincia"), row.get("municipio")))
     return any((not province or p == province) and (not municipality or m == municipality) for p, m in territories)
