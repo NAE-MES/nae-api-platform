@@ -2136,7 +2136,7 @@ def _get_support_entities_canonical(
         "total": len(rows),
         "entidades": [
             _with_coordinates(row)
-            for row in sorted(_attach_coverage_display(db, [dict(row) for row in rows], canonical=True), key=_entity_sort_key)
+            for row in sorted(_attach_coverage_display(db, [dict(row) for row in rows], canonical=True, include_territories=limit is None), key=_entity_sort_key)
         ],
     }
 
