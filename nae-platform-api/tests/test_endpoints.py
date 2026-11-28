@@ -1,4 +1,5 @@
 import os
+import base64
 
 os.environ.setdefault("DB_HOST", "localhost")
 os.environ.setdefault("DB_PORT", "5432")
@@ -326,6 +327,34 @@ def test_support_map_requires_login():
 
     assert response.status_code == 303
     assert response.headers["location"].startswith("/login?")
+
+
+def test_directorio_pdf_download_uses_current_editorial_file():
+    client.cookies.clear()
+    cookie = main._create_session_cookie("admin")
+    client.cookies.set(main.AUTH_COOKIE_NAME, cookie)
+
+    response = client.get("/directorio.pdf")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.content.startswith(b"%PDF-")
+    assert "Directorio_v261026_VF.pdf" in response.headers["content-disposition"]
+
+
+def test_offline_map_export_centers_brand_and_uses_offline_identifier():
+    from scripts.export_static_map import (
+        IDENTIFIER_DESKTOP,
+        IDENTIFIER_MOBILE,
+        build_static_map_html,
+    )
+
+    html = build_static_map_html({"entidades": [], "lookups": {}})
+
+    assert ".top { position:relative; display:flex; justify-content:center;" in html
+    assert ".top .badge { position:absolute; right:0;" in html
+    assert base64.b64encode(IDENTIFIER_DESKTOP.read_bytes()).decode() in html
+    assert base64.b64encode(IDENTIFIER_MOBILE.read_bytes()).decode() in html
 
 
 def test_support_map_allows_authenticated_user(monkeypatch):

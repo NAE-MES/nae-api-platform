@@ -30,8 +30,8 @@ LEAFLET_JS = PROJECT_ROOT / "prototype" / "vendor" / "leaflet" / "leaflet.js"
 SERVICE_ICON_DIR = PROJECT_ROOT / "prototype" / "icons" / "services"
 BANNER_DESKTOP = PROJECT_ROOT / "images" / "mapeo" / "banner_desktop.webp"
 BANNER_MOBILE = PROJECT_ROOT / "images" / "mapeo" / "banner_movil.webp"
-IDENTIFIER_DESKTOP = PROJECT_ROOT / "images" / "mapeo" / "identificador_desktop.svg"
-IDENTIFIER_MOBILE = PROJECT_ROOT / "images" / "mapeo" / "identificador_movil.svg"
+IDENTIFIER_DESKTOP = PROJECT_ROOT / "images" / "mapeo" / "identificador_offline_desktop.svg"
+IDENTIFIER_MOBILE = PROJECT_ROOT / "images" / "mapeo" / "identificador_offline_movil.svg"
 
 
 def _clean_text(value: Any, default: str = "Sin dato") -> str:
@@ -186,8 +186,9 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
       body {{ margin: 0; font-family: Calibri, "Segoe UI", Arial, sans-serif; color: var(--ink); background: var(--paper); }}
       header {{ background: #fff; border-bottom: 1px solid var(--line); }}
       .wrap {{ max-width: min(1600px, calc(100vw - 32px)); margin: 0 auto; padding: 0; }}
-      .top {{ display: flex; justify-content: space-between; gap: 16px; align-items: center; padding: 18px 0; }}
-      .brand-id {{ display:block; width:230px; max-width:32vw; height:auto; }}
+      .top {{ position:relative; display:flex; justify-content:center; gap:16px; align-items:center; padding:12px 0; }}
+      .brand-id {{ display:block; width:320px; max-width:58vw; height:auto; }}
+      .top .badge {{ position:absolute; right:0; top:50%; transform:translateY(-50%); }}
       .hero-banner {{ display:block; width:100%; height:auto; background:#203747; }}
       .page-title {{ padding: 28px 0 18px; }}
       .eyebrow {{ margin:0 0 8px; color:#3A8DB8; font-size:13px; font-weight:900; letter-spacing:.12em; text-transform:uppercase; }}
@@ -249,8 +250,10 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
       }}
       @media (max-width: 620px) {{
         .wrap {{ max-width: none; padding: 0 14px; }}
-        .brand-id {{ width:154px; max-width:42vw; }}
-        .top, .summary, .list-head {{ flex-direction: column; align-items: flex-start; }}
+        .brand-id {{ width:254px; max-width:84vw; }}
+        .top {{ position:static; flex-direction:column; align-items:center; gap:8px; padding:12px 0; }}
+        .top .badge {{ position:static; transform:none; }}
+        .summary, .list-head {{ flex-direction: column; align-items: flex-start; }}
         .filters {{ grid-template-columns: minmax(0,1fr); }}
         #map {{ min-height: 460px; }}
         .leaflet-popup-content {{ max-height: min(58vh, 330px); overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }}

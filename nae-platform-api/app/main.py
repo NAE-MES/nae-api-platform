@@ -501,7 +501,7 @@ def directorio_editorial_pdf(request: Request):
     return FileResponse(
         PROJECT_ROOT / "docs" / "directorio_final.pdf",
         media_type="application/pdf",
-        filename="Directorio final 26-10-08.pdf",
+        filename="Directorio_v261026_VF.pdf",
     )
 
 
