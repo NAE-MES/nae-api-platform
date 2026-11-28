@@ -14,8 +14,8 @@
   --shadow: 0 14px 36px rgba(17, 37, 54, 0.08);
 }
 
-.platform-nav .platform-nav-inner { position:relative; align-items:center; }
-.platform-brand img { display:block; width:230px; max-width:32vw; height:auto; }
+.platform-nav .platform-nav-inner { position:relative; align-items:center; padding-block:8px; }
+.platform-brand img { display:block; width:auto; max-width:32vw; height:auto; max-height:44px; object-fit:contain; }
 .platform-primary { display:flex; align-items:center; gap:6px; }
 .platform-primary a { display:inline-flex; align-items:center; justify-content:center; min-height:38px; padding:0 12px; color:var(--nae-navy); font-size:13px; font-weight:700; border-radius:6px; }
 .platform-primary a[aria-current] { background:var(--soft-blue); }
