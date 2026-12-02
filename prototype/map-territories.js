@@ -10,6 +10,7 @@ function configureTerritoryMarkers(map, layer, popupController) {
     style.id = 'territory-popup-style';
     style.textContent = '.territory-group-marker .nae-marker{box-shadow:0 3px 8px rgba(15,23,42,.25)}.territory-popup h3{font:700 16px Arial;margin:0 0 8px;color:#003247}.territory-popup p{margin:0 0 12px}.territory-popup button{min-height:40px;padding:0 14px;border:1px solid #003247;border-radius:6px;background:#003247;color:#fff;font:700 13px Arial;cursor:pointer}';
     style.textContent += '.territory-group-marker.has-count .nae-marker::after{display:none}.territory-group-marker .territory-count{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;transform:rotate(45deg);color:#fff;font:700 11px Arial;letter-spacing:0}';
+    style.textContent += '.territory-group-marker .nae-marker.directorate-mixed{background:linear-gradient(135deg,#0745c4 50%,#cf142b 50%)}';
     style.textContent += '.territory-group-popup .leaflet-popup-content{margin:14px 18px}.territory-popup h3{font:700 15px Calibri,"Segoe UI",Arial,sans-serif;line-height:1.3;margin:0 16px 5px 0}.territory-popup p{font:400 13px Calibri,"Segoe UI",Arial,sans-serif;line-height:1.4;margin:0 0 12px;color:#526574}.territory-popup button{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:36px;padding:6px 12px;font:600 13px Calibri,"Segoe UI",Arial,sans-serif}.territory-popup button:hover{background:#164d60}.territory-popup button:focus-visible{outline:2px solid #287da4;outline-offset:3px}';
     document.head.appendChild(style);
   }
@@ -58,9 +59,11 @@ function configureTerritoryMarkers(map, layer, popupController) {
           ? [first.territoryLat, first.territoryLng]
           : L.latLngBounds(group.entries.map((entry) => entry.marker.getLatLng())).getCenter();
         const total = group.entries.length;
+        const directorates = group.entries.filter((entry) => entry.developmentDirectorate).length;
+        const markerClass = directorates === total ? ' directorate' : directorates ? ' directorate-mixed' : '';
         const icon = L.divIcon({
           className: `territory-group-marker${total > 1 ? ' has-count' : ''}`,
-          html: `<span class="nae-marker">${total > 1 ? `<span class="territory-count">${total}</span>` : ''}</span>`,
+          html: `<span class="nae-marker${markerClass}">${total > 1 ? `<span class="territory-count">${total}</span>` : ''}</span>`,
           iconSize: [30, 38], iconAnchor: [12, 24], popupAnchor: [0, -28]
         });
         const popup = document.createElement('div');

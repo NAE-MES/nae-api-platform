@@ -220,6 +220,16 @@ def _coverage_summary_from_territories(
     return " / ".join(parts)
 
 
+def _is_development_directorate(entity_type):
+    value = unicodedata.normalize("NFD", str(entity_type or "").casefold())
+    value = " ".join("".join(c for c in value if not unicodedata.combining(c)).split())
+    return value in {
+        "ddm", "ddt",
+        "direccion de desarrollo municipal", "direccion de desarrollo municipal (ddm)",
+        "direccion de desarrollo territorial", "direccion de desarrollo territorial (ddt)",
+    }
+
+
 def _official_coverage_pairs(territories):
     return {
         (p, m) for p, m in territories
@@ -3561,6 +3571,7 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
         visible_services = str(row.get("servicios") or "").strip() or "Sin servicios registrados"
         territory = _support_territory_point(row.get('provincia'), row.get('municipio')) or {}
         map_entities.append({
+            "developmentDirectorate": _is_development_directorate(row.get("tipo_estructura_apoyo")),
             "id": row.get("entidad_apoyo_id") or row.get("operational_respuesta_id"),
             "name": row.get("entidad_nombre") or "Sin nombre",
             "type": row.get("tipo_estructura_apoyo") or "Sin tipo",
@@ -3692,6 +3703,7 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
       .nae-marker {{ position: relative; display: block; width: 24px; height: 24px; background: #cf142b; border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 9px 18px rgba(15,23,42,.30), 0 0 0 5px rgba(207,20,43,.18); }}
       .nae-marker::after {{ content: ""; position: absolute; width: 8px; height: 8px; left: 5px; top: 5px; border-radius: 999px; background: #fff; }}
       .nae-marker.fallback {{ opacity: .82; }}
+      .nae-marker.directorate {{ background:#0745c4; opacity:1; box-shadow:0 9px 18px rgba(15,23,42,.30), 0 0 0 5px rgba(7,69,196,.18); }}
       .leaflet-popup-content {{ margin: 12px 14px; width: min(470px, 88vw) !important; max-height: min(70vh, 460px); overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }}
       .popup-card {{ overflow-x: hidden; }}
       .popup-card strong {{ color: #3A8DB8; display:block; font-size: 19px; font-weight: 700; line-height: 1.12; }}
@@ -3886,9 +3898,9 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
       const territoryController = configureTerritoryMarkers(map, markerLayer, popupController);
       const territoryEntries = [];
       const markersByEntityId = new Map();
-      const markerIcon = (isFallback) => L.divIcon({{
+      const markerIcon = (isFallback, isDirectorate) => L.divIcon({{
         className: '',
-        html: `<span class="nae-marker ${{isFallback ? 'fallback' : ''}}"></span>`,
+        html: `<span class="nae-marker ${{isFallback ? 'fallback' : ''}} ${{isDirectorate ? 'directorate' : ''}}"></span>`,
         iconSize: [30, 38],
         iconAnchor: [12, 24],
         popupAnchor: [0, -28]
@@ -3906,7 +3918,7 @@ def render_support_entities_html(data: Dict[str, Any], authenticated: bool = Fal
           .join(', ');
         const otherLabel = otherServices ? `<div class="popup-other-services">${{serviceIcon({{ name: otherServices, key: 'otro', icon: '/prototype-assets/icons/services/otro-servicio.svg', is_other: true }})}}<span>${{escapeHtml(otherServices)}}</span></div>` : '';
         const marker = L.marker([entity.lat, entity.lng], {{
-          icon: markerIcon(entity.source === 'municipio')
+          icon: markerIcon(entity.source === 'municipio', entity.developmentDirectorate)
         }}).bindPopup(`
           <div class="popup-card">
             <strong>${{escapeHtml(entity.name)}}</strong>

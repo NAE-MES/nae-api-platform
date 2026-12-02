@@ -22,7 +22,7 @@ load_dotenv(API_DIR / ".env")
 
 from app.mapeo_survey import SERVICIOS_GRID_ROWS  # noqa: E402
 from app.cuba_geo import CUBA_GEO  # noqa: E402
-from app.reporting import OFFICIAL_PROVINCE_ORDER, SERVICE_ICON_FILES, _service_coverage_pairs, _service_icon_key, _support_service_details, _support_territory_point, get_support_entities  # noqa: E402
+from app.reporting import OFFICIAL_PROVINCE_ORDER, SERVICE_ICON_FILES, _is_development_directorate, _service_coverage_pairs, _service_icon_key, _support_service_details, _support_territory_point, get_support_entities  # noqa: E402
 
 
 DEFAULT_OUTPUT = PROJECT_ROOT / "reportes" / "mapa_exportable" / "mapa_entidades_apoyo.html"
@@ -62,6 +62,7 @@ def _normalize_entities(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
         entities.append(
             {
                 "id": _entity_id(row),
+                "developmentDirectorate": _is_development_directorate(row.get("tipo_estructura_apoyo")),
                 "name": _clean_text(row.get("entidad_nombre"), "Sin nombre"),
                 "type": _clean_text(row.get("tipo_estructura_apoyo"), "Sin tipo"),
                 "province": _clean_text(row.get("provincia"), "Sin provincia"),
@@ -224,6 +225,7 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
       .reset-map {{ min-height:34px; padding:0 12px; white-space:nowrap; }}
       .nae-marker {{ position: relative; display: block; width: 24px; height: 24px; background: var(--red); border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); box-shadow: 0 9px 18px rgba(15,23,42,.30), 0 0 0 5px rgba(200,20,47,.18); }}
       .nae-marker::after {{ content: ""; position: absolute; width: 8px; height: 8px; left: 5px; top: 5px; border-radius: 999px; background: #fff; }}
+      .nae-marker.directorate {{ background:#0745c4; box-shadow:0 9px 18px rgba(15,23,42,.30), 0 0 0 5px rgba(7,69,196,.18); }}
       .popup h3 {{ margin: 0 0 6px; color: var(--blue); font-size: 17px; }}
       .popup p {{ margin: 4px 0; font-size: 13px; }}
       .popup .services {{ max-height: 90px; overflow-y: auto; padding-right: 4px; }}
@@ -376,7 +378,7 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
       const offlineBasemap = addOfflineBasemap(map, offlineCartography);
       const markerLayer = L.layerGroup().addTo(map);
       const territoryController = configureTerritoryMarkers(map, markerLayer, popupController);
-      const markerIcon = L.divIcon({{ className: '', html: '<span class="nae-marker"></span>', iconSize: [24, 24], iconAnchor: [12, 24], popupAnchor: [0, -24] }});
+      const markerIcon = (isDirectorate) => L.divIcon({{ className: '', html: `<span class="nae-marker ${{isDirectorate ? 'directorate' : ''}}"></span>`, iconSize: [24, 24], iconAnchor: [12, 24], popupAnchor: [0, -24] }});
 
       const els = {{
         q: document.getElementById('q'),
@@ -474,7 +476,7 @@ def build_static_map_html(data: Dict[str, Any], streets_sample: bool = False, na
         markers = new Map();
         const territoryEntries = [];
         filtered.forEach((entity) => {{
-          const marker = L.marker([entity.lat, entity.lng], {{ icon: markerIcon }}).bindPopup(popupHtml(entity), popupController.options);
+          const marker = L.marker([entity.lat, entity.lng], {{ icon: markerIcon(entity.developmentDirectorate) }}).bindPopup(popupHtml(entity), popupController.options);
           territoryEntries.push({{ ...entity, marker }});
           markers.set(String(entity.id), marker);
         }});
